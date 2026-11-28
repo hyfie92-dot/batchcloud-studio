@@ -14,8 +14,9 @@ A local-first educational batch, video, notes, quiz, and workspace manager.
 - Multimodal text-and-image message payloads for vision-capable endpoints
 - Per-model chat histories, model switching, reset/clear controls, and connector settings
 - Custom chatbot handler support through the `onSendMessage` component prop
+- Gemini-backed DPP quiz generation with multiple-choice questions and explanations
 
-The app does not include a built-in hosted AI provider or server-side API key. Configure an external compatible endpoint in the chatbot Connector Settings.
+The chatbot's external model endpoints are user-configured. DPP quiz generation uses the server-side Gemini API.
 
 ## Run Locally
 
@@ -24,5 +25,6 @@ The app does not include a built-in hosted AI provider or server-side API key. C
 
 1. Install dependencies:
    `npm install`
-2. Run the app:
+2. Set `GEMINI_API_KEY` in `.env.local` for DPP quiz generation.
+3. Run the app:
    `npm run dev`

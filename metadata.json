@@ -1,0 +1,6 @@
+{
+  "name": "BatchCloud Studio",
+  "description": "A local-first batch link and media processing workspace with hash-routed queue monitoring, bulk input parsing, reusable naming presets, and multi-format export utilities.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

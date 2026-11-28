@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Atom,
+  BarChart2,
   Bell,
   BookOpen,
   CalendarDays,
@@ -62,6 +63,27 @@ interface BatchDetailViewProps {
     chapterId: string,
     input: { title: string; streamUrl: string; sourceFileName?: string; durationSec?: number }
   ) => string;
+  onAddNote: (
+    batchId: string,
+    subjectId: string,
+    chapterId: string,
+    note: { title: string; type: NoteSheet['type']; pages: number; url: string; summaryPoints: string[]; formulas: string[] }
+  ) => void;
+  onAddDppPdf: (
+    batchId: string,
+    subjectId: string,
+    chapterId: string,
+    dpp: { title: string; difficulty: DppSet['difficulty']; questions: DppSet['questions']; url?: string; pages?: number }
+  ) => void;
+  onGenerateAiDppQuiz: (
+    batchId: string,
+    subjectId: string,
+    chapterId: string,
+    dppTitle: string,
+    subjectName: string,
+    chapterTitle: string,
+    contentPrompt?: string
+  ) => void;
   onOpenNoteReader: (note: NoteSheet, subjectName: string) => void;
   onOpenDppQuiz: (dpp: DppSet) => void;
   onImportLinksToBatch: (batchId: string) => void;
@@ -123,6 +145,9 @@ export function BatchDetailView({
   onToggleLectureWatched,
   onReorderLectures,
   onQuickAddLecture,
+  onAddNote,
+  onAddDppPdf,
+  onGenerateAiDppQuiz,
   onOpenNoteReader,
   onOpenDppQuiz,
   onImportLinksToBatch,
@@ -138,6 +163,23 @@ export function BatchDetailView({
   // Drag-and-drop lecture reordering state
   const [draggedLectureId, setDraggedLectureId] = useState<string | null>(null);
   const [dragOverLectureId, setDragOverLectureId] = useState<string | null>(null);
+
+  // Add Note & Add DPP / AI Quiz form state
+  const [showAddNoteForm, setShowAddNoteForm] = useState(false);
+  const [newNoteTitle, setNewNoteTitle] = useState('');
+  const [newNoteType, setNewNoteType] = useState<NoteSheet['type']>('Lecture Notes');
+  const [newNotePages, setNewNotePages] = useState('4');
+  const [newNoteUrl, setNewNoteUrl] = useState('');
+  const [newNoteFileName, setNewNoteFileName] = useState<string | undefined>(undefined);
+  const [isSavingNoteFile, setIsSavingNoteFile] = useState(false);
+  const noteFileRef = useRef<HTMLInputElement>(null);
+  const noteFilePromiseRef = useRef<Promise<string> | null>(null);
+
+  const [showAddDppForm, setShowAddDppForm] = useState(false);
+  const [newDppTitle, setNewDppTitle] = useState('');
+  const [newDppDifficulty, setNewDppDifficulty] = useState<DppSet['difficulty']>('Moderate');
+  const [newDppPrompt, setNewDppPrompt] = useState('');
+  const [isGeneratingAiDpp, setIsGeneratingAiDpp] = useState(false);
 
   // Inline chapter add-lecture form state
   const [showInlineAdd, setShowInlineAdd] = useState(false);
@@ -213,6 +255,54 @@ export function BatchDetailView({
       ),
     [batch]
   );
+
+  const dppDifficultyBreakdown = useMemo(() => {
+    const map: Record<string, { total: number; completed: number; totalScore: number }> = {
+      Foundation: { total: 0, completed: 0, totalScore: 0 },
+      Moderate: { total: 0, completed: 0, totalScore: 0 },
+      Advanced: { total: 0, completed: 0, totalScore: 0 },
+    };
+
+    for (const s of batch.subjects) {
+      for (const c of s.chapters) {
+        for (const d of c.dpps) {
+          const diff = d.difficulty || 'Moderate';
+          if (!map[diff]) {
+            map[diff] = { total: 0, completed: 0, totalScore: 0 };
+          }
+          map[diff].total += 1;
+          if (d.completedScore !== undefined) {
+            map[diff].completed += 1;
+            map[diff].totalScore += d.completedScore;
+          }
+        }
+      }
+    }
+
+    return [
+      {
+        label: 'Easy (Foundation)',
+        key: 'Foundation',
+        ...map['Foundation'],
+        avgScore: map['Foundation'].completed > 0 ? Math.round(map['Foundation'].totalScore / map['Foundation'].completed) : 0,
+        color: 'bg-emerald-500',
+      },
+      {
+        label: 'Moderate',
+        key: 'Moderate',
+        ...map['Moderate'],
+        avgScore: map['Moderate'].completed > 0 ? Math.round(map['Moderate'].totalScore / map['Moderate'].completed) : 0,
+        color: 'bg-blue-500',
+      },
+      {
+        label: 'Hard (Advanced)',
+        key: 'Advanced',
+        ...map['Advanced'],
+        avgScore: map['Advanced'].completed > 0 ? Math.round(map['Advanced'].totalScore / map['Advanced'].completed) : 0,
+        color: 'bg-amber-500',
+      },
+    ];
+  }, [batch]);
 
   const nextLecture = useMemo(() => {
     const all = batch.subjects.flatMap((s) => s.chapters.flatMap((c) => c.lectures));
@@ -724,100 +814,336 @@ export function BatchDetailView({
 
         {/* Tab 2: Notes Cards Grid (Screenshot 6) */}
         {chapterTab === 'notes' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {chapterNotes.length === 0 ? (
-              <div className="col-span-full rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-10 text-center text-xs text-slate-500 dark:text-zinc-400">
-                No lecture notes attached to this chapter yet.
-              </div>
-            ) : (
-              chapterNotes.map((note) => (
-                <div
-                  key={note.id}
-                  className="rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 hover:border-indigo-500/60 p-4 flex flex-col justify-between gap-4 transition-colors"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <FileText className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
-                    <div className="min-w-0 space-y-1">
-                      <h3 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 leading-relaxed">
-                        {note.title}
-                      </h3>
-                      <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
-                        {note.type} · {note.pages}p
-                      </p>
-                    </div>
-                  </div>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-500 dark:text-zinc-400">
+                Chapter Lecture Notes & Formulas
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAddNoteForm((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{showAddNoteForm ? 'Close' : 'Add Notes'}</span>
+              </button>
+            </div>
 
-                  <div className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#161722] flex items-center justify-between gap-2">
+            {showAddNoteForm && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  let urlToUse = newNoteUrl.trim();
+                  if (noteFilePromiseRef.current) {
+                    urlToUse = await noteFilePromiseRef.current;
+                  }
+                  const titleToUse =
+                    newNoteTitle.trim() ||
+                    newNoteFileName?.replace(/\.[^.]+$/, '') ||
+                    'Chapter Note';
+                  if (!urlToUse) {
+                    urlToUse = `https://cdn.vidcloud-study.local/notes/${encodeURIComponent(titleToUse)}.pdf`;
+                  }
+                  onAddNote(batch.id, activeSubject.id, activeChapter.id, {
+                    title: titleToUse,
+                    type: newNoteType,
+                    pages: parseInt(newNotePages, 10) || 4,
+                    url: urlToUse,
+                    summaryPoints: [titleToUse, `Category: ${newNoteType}`],
+                    formulas: ['Key formulas and concepts'],
+                  });
+                  noteFilePromiseRef.current = null;
+                  setNewNoteTitle('');
+                  setNewNoteUrl('');
+                  setNewNoteFileName(undefined);
+                  setShowAddNoteForm(false);
+                }}
+                className="rounded-xl bg-white dark:bg-[#0F1015] border border-indigo-500/40 p-4 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                      Notes Title
+                    </label>
+                    <input
+                      type="text"
+                      value={newNoteTitle}
+                      onChange={(e) => setNewNoteTitle(e.target.value)}
+                      placeholder="e.g., Electrostatics Formula Sheet"
+                      className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-[#09090B] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                      Type
+                    </label>
+                    <select
+                      value={newNoteType}
+                      onChange={(e) => setNewNoteType(e.target.value as any)}
+                      className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-[#09090B] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100"
+                    >
+                      <option value="Lecture Notes">Lecture Notes</option>
+                      <option value="Formula Sheet">Formula Sheet</option>
+                      <option value="Mind Map">Mind Map</option>
+                      <option value="DPP PDF">DPP PDF</option>
+                      <option value="Solution PDF">Solution PDF</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                      Pages
+                    </label>
+                    <input
+                      type="number"
+                      value={newNotePages}
+                      onChange={(e) => setNewNotePages(e.target.value)}
+                      min={1}
+                      max={200}
+                      className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-[#09090B] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                    PDF / File URL OR Select Local File
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newNoteUrl}
+                      onChange={(e) => {
+                        noteFilePromiseRef.current = null;
+                        setNewNoteUrl(e.target.value);
+                        setNewNoteFileName(undefined);
+                      }}
+                      placeholder="https://... (or select local file)"
+                      className="flex-1 px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-[#09090B] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100"
+                    />
+                    <input
+                      ref={noteFileRef}
+                      type="file"
+                      accept=".pdf,.txt,.doc,.docx,.md,.png,.jpg,.jpeg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          setNewNoteFileName(file.name);
+                          const objectUrl = URL.createObjectURL(file);
+                          setNewNoteUrl(objectUrl);
+                          if (!newNoteTitle.trim()) {
+                            setNewNoteTitle(
+                              file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
+                            );
+                          }
+                          noteFilePromiseRef.current = Promise.resolve(objectUrl);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
                     <button
                       type="button"
-                      onClick={() => onOpenNoteReader(note, activeSubject.name)}
-                      title="Open PDF Reader"
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                      onClick={() => noteFileRef.current?.click()}
+                      className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-200 hover:border-indigo-500/50 hover:text-indigo-500 whitespace-nowrap shrink-0"
                     >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>View</span>
+                      {newNoteFileName ? `File: ${newNoteFileName}` : 'Choose Local File'}
                     </button>
                     <button
-                      type="button"
-                      onClick={() => onCopyLink(note.url, 'Notes PDF link copied')}
-                      title="Copy PDF link"
-                      className="p-1 text-slate-500 dark:text-zinc-400 hover:text-indigo-500"
+                      type="submit"
+                      disabled={isSavingNoteFile || (!newNoteTitle.trim() && !newNoteUrl.trim() && !newNoteFileName)}
+                      className="px-4 py-2 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white whitespace-nowrap shrink-0"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      {isSavingNoteFile ? 'Saving...' : 'Save Note'}
                     </button>
                   </div>
                 </div>
-              ))
+              </form>
             )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {chapterNotes.length === 0 ? (
+                <div className="col-span-full rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-10 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  No lecture notes attached to this chapter yet.
+                </div>
+              ) : (
+                chapterNotes.map((note) => (
+                  <div
+                    key={note.id}
+                    className="rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 hover:border-indigo-500/60 p-4 flex flex-col justify-between gap-4 transition-colors"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <FileText className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
+                      <div className="min-w-0 space-y-1">
+                        <h3 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 leading-relaxed">
+                          {note.title}
+                        </h3>
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+                          {note.type} · {note.pages}p
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#161722] flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenNoteReader(note, activeSubject.name)}
+                        title="Open PDF Reader"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onCopyLink(note.url, 'Notes PDF link copied')}
+                        title="Copy PDF link"
+                        className="p-1 text-slate-500 dark:text-zinc-400 hover:text-indigo-500"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
 
         {/* Tab 3: DPP PDF Cards Grid (Screenshot 7) */}
         {chapterTab === 'dpp-pdf' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {chapterDppPdfs.length === 0 ? (
-              <div className="col-span-full rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-10 text-center text-xs text-slate-500 dark:text-zinc-400">
-                No DPP PDF sheets in this chapter yet.
-              </div>
-            ) : (
-              chapterDppPdfs.map((pdf) => (
-                <div
-                  key={pdf.id}
-                  className="rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 hover:border-indigo-500/60 p-4 flex flex-col justify-between gap-4 transition-colors"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <FileText className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
-                    <div className="min-w-0 space-y-1">
-                      <h3 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 leading-relaxed">
-                        {pdf.title}
-                      </h3>
-                      <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
-                        DPP PDF · {pdf.pages}p
-                      </p>
-                    </div>
-                  </div>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-500 dark:text-zinc-400">
+                DPP PDF Sheets & AI Quiz Generator
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAddDppForm((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{showAddDppForm ? 'Close' : 'Add DPP PDF & AI Quiz'}</span>
+              </button>
+            </div>
 
-                  <div className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#161722] flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenNoteReader(pdf, activeSubject.name)}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+            {showAddDppForm && (
+              <div className="rounded-xl bg-white dark:bg-[#0F1015] border border-indigo-500/40 p-4 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                      DPP Title / Topic
+                    </label>
+                    <input
+                      type="text"
+                      value={newDppTitle}
+                      onChange={(e) => setNewDppTitle(e.target.value)}
+                      placeholder="e.g., DPP 03: Electric Flux & Gauss Law"
+                      className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-[#09090B] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                      Difficulty
+                    </label>
+                    <select
+                      value={newDppDifficulty}
+                      onChange={(e) => setNewDppDifficulty(e.target.value as any)}
+                      className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-[#09090B] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100"
                     >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Read Sheet</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onCopyLink(pdf.url, 'DPP PDF link copied')}
-                      title="Copy DPP PDF link"
-                      className="p-1 text-slate-500 dark:text-zinc-400 hover:text-indigo-500"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
+                      <option value="Foundation">Foundation</option>
+                      <option value="Moderate">Moderate</option>
+                      <option value="Advanced">Advanced</option>
+                    </select>
                   </div>
                 </div>
-              ))
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                    DPP Content / Source Notes (Optional context for AI Quiz generation)
+                  </label>
+                  <textarea
+                    value={newDppPrompt}
+                    onChange={(e) => setNewDppPrompt(e.target.value)}
+                    placeholder="Paste DPP problems or concepts here for Gemini AI to automatically generate 5 interactive quiz questions..."
+                    rows={3}
+                    className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-[#09090B] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={isGeneratingAiDpp || !newDppTitle.trim()}
+                    onClick={async () => {
+                      if (!newDppTitle.trim()) return;
+                      setIsGeneratingAiDpp(true);
+                      await onGenerateAiDppQuiz(
+                        batch.id,
+                        activeSubject.id,
+                        activeChapter.id,
+                        newDppTitle.trim(),
+                        activeSubject.name,
+                        activeChapter.title,
+                        newDppPrompt.trim()
+                      );
+                      setIsGeneratingAiDpp(false);
+                      setNewDppTitle('');
+                      setNewDppPrompt('');
+                      setShowAddDppForm(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition-colors"
+                  >
+                    <span>{isGeneratingAiDpp ? 'Generating AI Quiz...' : '✨ Generate AI Quiz from DPP PDF'}</span>
+                  </button>
+                </div>
+              </div>
             )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {chapterDppPdfs.length === 0 ? (
+                <div className="col-span-full rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-10 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  No DPP PDF sheets in this chapter yet.
+                </div>
+              ) : (
+                chapterDppPdfs.map((pdf) => (
+                  <div
+                    key={pdf.id}
+                    className="rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 hover:border-indigo-500/60 p-4 flex flex-col justify-between gap-4 transition-colors"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <FileText className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
+                      <div className="min-w-0 space-y-1">
+                        <h3 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 leading-relaxed">
+                          {pdf.title}
+                        </h3>
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+                          DPP PDF · {pdf.pages}p
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#161722] flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenNoteReader(pdf, activeSubject.name)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Read Sheet</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onCopyLink(pdf.url, 'DPP PDF link copied')}
+                        title="Copy DPP PDF link"
+                        className="p-1 text-slate-500 dark:text-zinc-400 hover:text-indigo-500"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
 
@@ -1299,48 +1625,91 @@ export function BatchDetailView({
       )}
 
       {overviewTab === 'tests' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {allBatchDpps.length === 0 ? (
-            <div className="col-span-full rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-8 text-center text-xs text-slate-500 dark:text-zinc-400">
-              No DPPs or tests in this batch yet.
-            </div>
-          ) : (
-            allBatchDpps.map(({ dpp, subjectName }) => (
-              <div
-                key={dpp.id}
-                className="rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-4 flex flex-col justify-between gap-4"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                    DPP
+        <div className="space-y-5">
+          {/* Visual Summary Component for DPP Difficulty Analytics */}
+          <div className="rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-5 space-y-4">
+            <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <BarChart2 className="w-4 h-4 text-indigo-500" />
+              <span>DPP Difficulty Breakdown &amp; Performance</span>
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {dppDifficultyBreakdown.map((item) => (
+                <div
+                  key={item.key}
+                  className="rounded-xl bg-slate-50 dark:bg-[#14151D] border border-slate-200 dark:border-zinc-800/90 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                      {item.label}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                      {item.completed}/{item.total} solved
+                    </span>
                   </div>
-                  <div className="min-w-0 space-y-1">
-                    <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400">
-                      {subjectName} · {dpp.difficulty}
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
+                      <span>Avg Score</span>
+                      <span className="text-slate-900 dark:text-white font-semibold">
+                        {item.avgScore}%
+                      </span>
                     </div>
-                    <h3 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2">
-                      {dpp.title}
-                    </h3>
-                    <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
-                      {dpp.questions.length} Qs
-                      {dpp.completedScore !== undefined
-                        ? ` · Score ${dpp.completedScore}%`
-                        : ''}
-                    </p>
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden">
+                      <div
+                        className={`h-full ${item.color} transition-all duration-300`}
+                        style={{ width: `${item.avgScore}%` }}
+                      />
+                    </div>
                   </div>
                 </div>
+              ))}
+            </div>
+          </div>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenDppQuiz(dpp)}
-                  className="w-full py-2 px-3 rounded-lg bg-slate-100 dark:bg-[#191B26] hover:bg-indigo-600 hover:text-white text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <span>{dpp.completedScore !== undefined ? 'Retake' : 'Attempt'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {allBatchDpps.length === 0 ? (
+              <div className="col-span-full rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-8 text-center text-xs text-slate-500 dark:text-zinc-400">
+                No DPPs or tests in this batch yet.
               </div>
-            ))
-          )}
+            ) : (
+              allBatchDpps.map(({ dpp, subjectName }) => (
+                <div
+                  key={dpp.id}
+                  className="rounded-xl bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                      DPP
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400">
+                        {subjectName} · {dpp.difficulty}
+                      </div>
+                      <h3 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2">
+                        {dpp.title}
+                      </h3>
+                      <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
+                        {dpp.questions.length} Qs
+                        {dpp.completedScore !== undefined
+                          ? ` · Score ${dpp.completedScore}%`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenDppQuiz(dpp)}
+                    className="w-full py-2 px-3 rounded-lg bg-slate-100 dark:bg-[#191B26] hover:bg-indigo-600 hover:text-white text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>{dpp.completedScore !== undefined ? 'Retake' : 'Attempt'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       )}
 

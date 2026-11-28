@@ -1494,6 +1494,156 @@ export default function App() {
     notify('Lecture order updated', 'Index numbers recalculated automatically.', 'info');
   };
 
+  const handleAddNoteToChapter = useCallback(
+    (
+      batchId: string,
+      subjectId: string,
+      chapterId: string,
+      noteData: {
+        title: string;
+        type: NoteSheet['type'];
+        pages: number;
+        url: string;
+        summaryPoints: string[];
+        formulas: string[];
+      }
+    ) => {
+      const now = new Date().toISOString();
+      const newNote: NoteSheet = {
+        id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: noteData.title,
+        type: noteData.type,
+        pages: noteData.pages,
+        url: noteData.url || 'https://cdn.vidcloud-study.local/notes/generic.pdf',
+        summaryPoints: noteData.summaryPoints,
+        formulas: noteData.formulas,
+        updatedAt: now,
+      };
+
+      setWorkspace((prev) => ({
+        ...prev,
+        batches: prev.batches.map((b) => {
+          if (b.id !== batchId) return b;
+          return {
+            ...b,
+            updatedAt: now,
+            subjects: b.subjects.map((s) => {
+              if (s.id !== subjectId) return s;
+              return {
+                ...s,
+                chapters: s.chapters.map((c) => {
+                  if (c.id !== chapterId) return c;
+                  return {
+                    ...c,
+                    notes: [newNote, ...c.notes],
+                  };
+                }),
+              };
+            }),
+          };
+        }),
+      }));
+      notify('Note sheet added successfully', newNote.title);
+    },
+    [notify]
+  );
+
+  const handleAddDppPdfToChapter = useCallback(
+    (
+      batchId: string,
+      subjectId: string,
+      chapterId: string,
+      dppData: {
+        title: string;
+        difficulty: DppSet['difficulty'];
+        questions: DppSet['questions'];
+        url?: string;
+        pages?: number;
+      }
+    ) => {
+      const now = new Date().toISOString();
+      const newDpp: DppSet = {
+        id: `dpp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: dppData.title,
+        difficulty: dppData.difficulty,
+        questions: dppData.questions,
+        updatedAt: now,
+      };
+
+      setWorkspace((prev) => ({
+        ...prev,
+        batches: prev.batches.map((b) => {
+          if (b.id !== batchId) return b;
+          return {
+            ...b,
+            updatedAt: now,
+            subjects: b.subjects.map((s) => {
+              if (s.id !== subjectId) return s;
+              return {
+                ...s,
+                chapters: s.chapters.map((c) => {
+                  if (c.id !== chapterId) return c;
+                  return {
+                    ...c,
+                    dpps: [newDpp, ...c.dpps],
+                  };
+                }),
+              };
+            }),
+          };
+        }),
+      }));
+      notify('DPP PDF & Interactive Quiz generated & added!', newDpp.title);
+    },
+    [notify]
+  );
+
+  const handleGenerateAiDppQuiz = useCallback(
+    async (
+      batchId: string,
+      subjectId: string,
+      chapterId: string,
+      dppTitle: string,
+      subjectName: string,
+      chapterTitle: string,
+      contentPrompt?: string
+    ) => {
+      try {
+        notify('Generating AI DPP Quiz...', 'Gemini is building 5 practice questions from DPP PDF', 'info');
+        const res = await fetch('/api/generate-dpp-quiz', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dppTitle, chapterTitle, subjectName, contentPrompt }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Failed to generate quiz from server');
+        }
+        const data = await res.json();
+        if (!data.questions || data.questions.length === 0) {
+          throw new Error('Generated quiz contained no questions');
+        }
+
+        handleAddDppPdfToChapter(batchId, subjectId, chapterId, {
+          title: data.title || dppTitle,
+          difficulty: (data.difficulty as any) || 'Moderate',
+          questions: data.questions.map((q: any, i: number) => ({
+            id: `q-${Date.now()}-${i}`,
+            prompt: q.prompt,
+            options: q.options,
+            correctIndex: q.correctIndex,
+            explanation: q.explanation,
+          })),
+          pages: Math.max(2, data.questions.length * 2),
+        });
+      } catch (err: any) {
+        console.error(err);
+        notify('AI Generation Failed', err.message || 'Could not generate DPP quiz', 'error');
+      }
+    },
+    [handleAddDppPdfToChapter, notify]
+  );
+
   const handleQuickAddLectureToChapter = (
     batchId: string,
     subjectId: string,
@@ -1896,6 +2046,9 @@ export default function App() {
             onToggleLectureWatched={handleToggleLectureWatched}
             onReorderLectures={handleReorderLectures}
             onQuickAddLecture={handleQuickAddLectureToChapter}
+            onAddNote={handleAddNoteToChapter}
+            onAddDppPdf={handleAddDppPdfToChapter}
+            onGenerateAiDppQuiz={handleGenerateAiDppQuiz}
             onOpenNoteReader={(note, subjectName) =>
               setActiveNote({ note, subjectName })
             }

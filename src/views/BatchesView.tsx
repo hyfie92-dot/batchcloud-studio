@@ -52,7 +52,7 @@ const EXAM_CATEGORIES: ExamCategory[] = [
   'Engineering',
 ];
 
-type SortOption = 'updated' | 'progress' | 'lectures';
+type SortOption = 'date-added' | 'name' | 'progress';
 type SmartGroupMode = 'off' | 'subject' | 'faculty';
 
 interface SmartBatchGroup {
@@ -121,7 +121,7 @@ export function BatchesView({
 }: BatchesViewProps) {
   const [examFilter, setExamFilter] = useState<ExamCategory>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<SortOption>('updated');
+  const [sortBy, setSortBy] = useState<SortOption>('date-added');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   // Ephemeral Smart Group UI state (temporary collapsible headers, not persisted)
@@ -193,8 +193,11 @@ export function BatchesView({
       if (sortBy === 'progress') {
         return computeBatchStats(b).progressPercent - computeBatchStats(a).progressPercent;
       }
-      if (sortBy === 'lectures') {
-        return computeBatchStats(b).lectureCount - computeBatchStats(a).lectureCount;
+      if (sortBy === 'name') {
+        return a.title.localeCompare(b.title);
+      }
+      if (sortBy === 'date-added') {
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       }
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
@@ -586,9 +589,9 @@ export function BatchesView({
             onChange={(e) => setSortBy(e.target.value as SortOption)}
             className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-[#0F1015] border border-slate-200 dark:border-zinc-800/90 text-slate-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
           >
-            <option value="updated">Sort: Recent</option>
-            <option value="progress">Sort: Progress</option>
-            <option value="lectures">Sort: Lectures</option>
+            <option value="date-added">Date Added</option>
+            <option value="name">Name</option>
+            <option value="progress">Completion Progress</option>
           </select>
         </div>
       </div>
